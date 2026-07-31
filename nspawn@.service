@@ -5,17 +5,21 @@ After=network.target
 [Service]
 Type=simple
 
-# Нижний слой оверлея (по умолчанию используем корень хоста)
-Environment=LOWER_DIR=/
+# Размонтирование и очистка на случай старта после нештатной остановки
+ExecStartPre=-/usr/bin/umount -l /var/lib/%i/merged
+ExecStartPre=-/usr/bin/umount -l /var/lib/%i/lower
 
-# Размонтирование на случай старта после нештатной остановки юнита
-ExecStartPre=-/usr/bin/umount -R -l /var/lib/%i/merged
-# Очистка workdir на случай старта после нештатной остановки юнита
-ExecStartPre=/usr/bin/rm -rf /var/lib/%i/work
+# Создание структуры каталогов оверлея
+ExecStartPre=/usr/bin/mkdir -p /var/lib/%i/lower /var/lib/%i/upper /var/lib/%i/work /var/lib/%i/merged
+
+# Очистка рабочего каталога перед монтированием
+ExecStartPre=/usr/bin/find /var/lib/%i/work -mindepth 1 -delete
+
+# Монтирование нижнего слоя оверлея
+ExecStartPre=/usr/bin/mount --bind / /var/lib/%i/lower
 
 # Монтирование оверлея
-ExecStartPre=/usr/bin/mkdir -p /var/lib/%i/upper /var/lib/%i/work /var/lib/%i/merged
-ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=${LOWER_DIR},upperdir=/var/lib/%i/upper,workdir=/var/lib/%i/work /var/lib/%i/merged
+ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=/var/lib/%i/lower,upperdir=/var/lib/%i/upper,workdir=/var/lib/%i/work /var/lib/%i/merged
 
 # Запуск контейнера с ограничением ресурсов памяти и процессора
 ExecStart=/usr/bin/systemd-nspawn --register=yes -M %i -D /var/lib/%i/merged --property=MemoryMax=2G --property=CPUQuota=50% /bin/sleep infinity
@@ -23,8 +27,10 @@ ExecStart=/usr/bin/systemd-nspawn --register=yes -M %i -D /var/lib/%i/merged --p
 # Считать код 1 успешным, т.к. /bin/sleep infinity при получении сигналов SIGTERM или SIGINT завершается кодом возврата 1
 SuccessExitStatus=1
 
-# Размонтирование оверлея
+# Размонтирование оверлея при штатной и нештатной остановке
 ExecStopPost=-/usr/bin/umount -l /var/lib/%i/merged
+ExecStopPost=-/usr/bin/umount -l /var/lib/%i/lower
+ExecStopPost=-/usr/bin/find /var/lib/%i/work -mindepth 1 -delete
 
 # Мягкая остановка через главный процесс, принудительная — для всех
 KillMode=mixed
