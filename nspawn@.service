@@ -15,8 +15,9 @@ ExecStartPre=/usr/bin/mkdir -p /var/lib/%i/lower /var/lib/%i/upper /var/lib/%i/w
 # Очистка рабочего каталога перед монтированием
 ExecStartPre=/usr/bin/find /var/lib/%i/work -mindepth 1 -delete
 
-# Монтирование нижнего слоя оверлея
-ExecStartPre=/usr/bin/mount --bind / /var/lib/%i/lower
+# Если каталог нижнего слоя оверлея пустой, монтируем туда корень хоста
+# ExecStartPre=/usr/bin/mount --bind / /var/lib/%i/lower
+ExecStartPre=/bin/sh -c '[ -z "$(/usr/bin/ls -A /var/lib/%i/lower)" ] && /usr/bin/mount --bind / /var/lib/%i/lower'
 
 # Монтирование оверлея
 ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=/var/lib/%i/lower,upperdir=/var/lib/%i/upper,workdir=/var/lib/%i/work /var/lib/%i/merged
