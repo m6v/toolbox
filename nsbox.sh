@@ -54,12 +54,12 @@ IS_GUI_ENABLED=false
 
 
 # Общий системный хаб cgroup
-CGROUP_BASE="/sys/fs/cgroup/nsbox"
-mkdir -p "$CGROUP_BASE"
+# CGROUP_BASE="/sys/fs/cgroup/nsbox"
+# mkdir -p "$CGROUP_BASE"
 
 # Включение контроллеров (память и процессор) для дочерних групп,
 # обязательный шаг в cgroups v2, иначе лимиты внутри подпапок работать не будут
-echo "+cpu +memory" > "$CGROUP_BASE/cgroup.subtree_control" 2>/dev/null || true
+# echo "+cpu +memory" > "$CGROUP_BASE/cgroup.subtree_control" 2>/dev/null || true
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -205,7 +205,7 @@ if [ -z "$CONTAINER_NAME" ]; then
 fi
 
 # Индивидуальный cgroup-путь CONTAINER_NAME
-CGROUP_PATH="$CGROUP_BASE/$CONTAINER_NAME"
+# CGROUP_PATH="$CGROUP_BASE/$CONTAINER_NAME"
 
 NET_NAME="$CONTAINER_NAME"
 NET_NS_FILE="/var/run/netns/$NET_NAME"
@@ -238,28 +238,27 @@ fi
 
 # Монтирование нижнего слоя OverlayFS
 : "${ROOT_DIR:="/"}"
+
+LOWER_DIR="$ROOT_DIR"
 # Каталог для монтирования нижнего слоя ФС контейнера
-LOWER_DIR="$RUNTIME_DIR/root"
-mkdir -p "$LOWER_DIR"
-if ! mountpoint -q "$LOWER_DIR"; then
-    mount --bind "$ROOT_DIR" "$LOWER_DIR";
-fi
+# LOWER_DIR="$RUNTIME_DIR/root"
+# mkdir -p "$LOWER_DIR"
+# if ! mountpoint -q "$LOWER_DIR"; then
+#     mount --bind "$ROOT_DIR" "$LOWER_DIR";
+# fi
+
 
 # Контейнерозависимые каталоги
-BASE_DIR="$STORAGE_DIR/$CONTAINER_NAME"
-MERGED_DIR="$RUNTIME_DIR/$CONTAINER_NAME/merged"
-mkdir -p "$BASE_DIR" "$MERGED_DIR"
-
-# Монтирование виртуального диска для upperdir и workdir
-if ! mountpoint -q "$BASE_DIR"; then
-    mount -o loop,user_xattr "$IMAGE_FILE" "$BASE_DIR"
-fi
-
-# Создание каталогов для upperdir и workdir, которые обязаны быть в одной точке монтирования,
-# но не могут быть вложенными один в другой!
+BASE_DIR="$RUNTIME_DIR/$CONTAINER_NAME"
 UPPER_DIR="$BASE_DIR/upper"
 WORK_DIR="$BASE_DIR/work"
-mkdir -p "$UPPER_DIR" "$WORK_DIR"
+MERGED_DIR="$BASE_DIR/merged"
+mkdir -p "$UPPER_DIR" "$WORK_DIR" "$MERGED_DIR"
+
+# Монтирование виртуального диска для upperdir
+if ! mountpoint -q "$UPPER_DIR"; then
+    mount -o loop,user_xattr "$IMAGE_FILE" "$UPPER_DIR"
+fi
 
 # Сборка OverlayFS в MERGED_DIR
 if ! mountpoint -q "$MERGED_DIR"; then
@@ -290,24 +289,24 @@ chmod 644 "$UPPER_DIR/etc/passwd" "$UPPER_DIR/etc/group"
 
 # Настройка cgroup, если задан хотя бы один из лимитов (память или процессор)
 # Нужно проверять работоспособность! В таком виде не тестировалось!
-if [ -n "$MEM_LIMIT" ] || [ -n "$CPU_LIMIT" ]; then
-    echo "Настройка контроля ресурсов cgroups v2..."
-    mkdir -p "$CGROUP_PATH"
-    # Применение лимита оперативной памяти, если указан
-    if [ -n "$MEM_LIMIT" ]; then
-        echo "Лимит оперативной памяти зафиксирован: $MEM_LIMIT"
-        echo "$MEM_LIMIT" > "$CGROUP_PATH/memory.max"
-    fi
+# if [ -n "$MEM_LIMIT" ] || [ -n "$CPU_LIMIT" ]; then
+#     echo "Настройка контроля ресурсов cgroups v2..."
+#     mkdir -p "$CGROUP_PATH"
+#     # Применение лимита оперативной памяти, если указан
+#     if [ -n "$MEM_LIMIT" ]; then
+#         echo "Лимит оперативной памяти зафиксирован: $MEM_LIMIT"
+#         echo "$MEM_LIMIT" > "$CGROUP_PATH/memory.max"
+#     fi
 
-    # Применение лимита процессора, если указан
-    if [ -n "$CPU_LIMIT" ]; then
-        echo "Лимит ядер CPU зафиксирован: $CPU_LIMIT"
-        # Конвертация долей ядер в микросекунды для cgroups v2, путем умножения на 100000
-        CPU_QUOTA=$(awk "BEGIN {print int($CPU_LIMIT * 100000)}")
-        echo "$CPU_QUOTA 100000" > "$CGROUP_PATH/cpu.max"
-    fi
-    echo $$ > "$CGROUP_PATH/cgroup.procs"
-fi
+#     # Применение лимита процессора, если указан
+#     if [ -n "$CPU_LIMIT" ]; then
+#         echo "Лимит ядер CPU зафиксирован: $CPU_LIMIT"
+#         # Конвертация долей ядер в микросекунды для cgroups v2, путем умножения на 100000
+#         CPU_QUOTA=$(awk "BEGIN {print int($CPU_LIMIT * 100000)}")
+#         echo "$CPU_QUOTA 100000" > "$CGROUP_PATH/cpu.max"
+#     fi
+#     echo $$ > "$CGROUP_PATH/cgroup.procs"
+# fi
 
 # Настройка сетевого пространства на хосте
 if [ "$IS_NET_ENABLED" = true ]; then
@@ -407,9 +406,11 @@ if [ "$IS_NET_ENABLED" = true ]; then
     ip link set "$VETH_HOST" master "$BRIDGE_NAME"
     ip link set "$VETH_HOST" up
 
-    cp -L /etc/resolv.conf "$MERGED_DIR/etc/resolv.conf" 2>/dev/null || true
+    # В некоторых версиях ubuntu /etc/resolv.conf это симлинк на /run/resolfconf/resollf.conf и это не работает!
+    # cp -L /etc/resolv.conf "$MERGED_DIR/etc/resolv.conf" 2>/dev/null || true
 else
-    echo "" > "$MERGED_DIR/etc/resolv.conf"
+    :
+    # echo "" > "$MERGED_DIR/etc/resolv.conf"
 fi
 
 # Настройка проброса портов
@@ -479,9 +480,9 @@ fi
 
 echo "Размонтирование дисков хоста..."
 umount -l "$MERGED_DIR" 2>/dev/null || true
-umount -l "$BASE_DIR"   2>/dev/null || true
+umount -l "$UPPER_DIR"   2>/dev/null || true
 
-rmdir "$MERGED_DIR" "$BASE_DIR"
+rmdir "$BASE_DIR"
 
 echo "Очистка сетевых ресурсов хоста..."
 if [ -n "$VETH_HOST" ] && [ -d "/sys/class/net/$VETH_HOST" ]; then

@@ -1,0 +1,167 @@
+#!/bin/sh
+
+set -eu
+
+# Шаблон systemd-юнита
+SERVICE_TEMPLATE="nspawn@"
+
+# Проверка прав root
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Ошибка: Этот скрипт должен запускаться от root (или через sudo)." >&2
+    exit 1
+fi
+
+usage() {
+    cat <<EOF
+Использование: nspawnctl <команда> [имя_контейнера] [команда_внутри...]
+
+Команды:
+  list                Вывести список запущенных контейнеров и юнитов
+  start <name>        Запустить контейнер
+  stop  <name>        Остановить контейнер
+  restart <name>      Перезапустить контейнер
+  exec  <name> [cmd]  Войти в контейнер (по умолчанию /bin/bash) или выполнить команду
+  show  <name>        Показать статус контейнера и юнита
+  destroy <name>      Уничтожить контейнер (удалить его каталог /var/lib/<name>)
+EOF
+    exit 1
+}
+
+cmd_list() {
+    machinectl list --no-legend 2>/dev/null || echo " (нет запущенных)"
+    echo ""
+    systemctl list-units "${SERVICE_TEMPLATE}*" --no-legend --all
+}
+
+cmd_start() {
+    name="$1"
+
+    # Проверяем, запущен ли контейнер
+    if machinectl show "$name" >/dev/null 2>&1; then
+        echo "Контейнер '${name}' уже запущен."
+        return 0
+    fi
+    
+    echo "Запуск контейнера '${name}'..."
+    systemctl start "${SERVICE_TEMPLATE}${name}.service"
+    echo "Готово."
+}
+
+cmd_stop() {
+    name="$1"
+
+    # Проверяем, запущен ли контейнер
+    if ! machinectl show "$name" >/dev/null 2>&1; then
+        echo "Контейнер '${name}' уже остановлен (или не был запущен)."
+        return 0
+    fi
+
+    echo "Остановка контейнера '${name}'..."
+    systemctl stop "${SERVICE_TEMPLATE}${name}.service"
+    echo "Готово."
+}
+
+cmd_restart() {
+    name="$1"
+    echo "Перезапуск контейнера '${name}'..."
+    systemctl restart "${SERVICE_TEMPLATE}${name}.service"
+    echo "Готово."
+}
+
+cmd_exec() {
+    name="$1"
+    shift
+
+    # Получение PID главного процесса контейнера через machinectl или systemctl
+    pid=$(machinectl show "$name" -p Leader --value 2>/dev/null || true)
+
+    if [ -z "$pid" ] || [ "$pid" -eq 0 ]; then
+        echo "Ошибка: Контейнер '$name' не запущен или не найден PID главного процесса." >&2
+        exit 1
+    fi
+
+    # Если команда не передана, запускаем /bin/bash
+    if [ $# -eq 0 ]; then set -- /bin/bash; fi
+
+    exec nsenter --target "$pid" --mount --uts --ipc --net --pid -- \
+        env -i \
+        TERM="${TERM:-xterm-256color}" \
+        PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+        HOME="/root" \
+        "$@"
+}
+
+cmd_show() {
+    name="$1"
+    systemctl status "${SERVICE_TEMPLATE}${name}.service" --no-pager || true
+    echo ""
+    if machinectl show "$name" >/dev/null 2>&1; then
+        machinectl status "$name" --no-pager
+    else
+        echo "Контейнер '$name' не зарегистрирован в machined (выключен)."
+    fi
+}
+
+cmd_destroy() {
+    name="$1"
+    
+    # Проверяем, запущен ли контейнер в machined
+    if machinectl show "$name" >/dev/null 2>&1; then
+        echo "Ошибка: Контейнер '$name' сейчас запущен!" >&2
+        echo "Пожалуйста, остановите его перед удалением: nspawnctl stop $name" >&2
+        exit 1
+    fi
+
+    container_dir="/var/lib/$name"
+    echo "Контейнер '$name' не запущен. Проверка каталога $container_dir..."
+
+    if [ -d "$container_dir" ]; then
+        echo "Уничтожение контейнера: удаление каталога $container_dir..."
+        rm -rf "$container_dir"
+        echo "Контейнер успешно уничтожен."
+    else
+        echo "Каталог $container_dir не найден, удалять нечего."
+    fi
+}
+
+# Проверка минимального количества аргументов
+if [ $# -lt 1 ]; then
+    usage
+fi
+
+ACTION="$1"
+shift
+
+case "$ACTION" in
+    list)
+        cmd_list
+        ;;
+    start)
+        [ $# -ge 1 ] || usage
+        cmd_start "$1"
+        ;;
+    stop)
+        [ $# -ge 1 ] || usage
+        cmd_stop "$1"
+        ;;
+    restart)
+        [ $# -ge 1 ] || usage
+        cmd_restart "$1"
+        ;;
+    exec)
+        [ $# -ge 1 ] || usage
+        cmd_exec "$@"
+        ;;
+    show)
+        [ $# -ge 1 ] || usage
+        cmd_show "$1"
+        ;;
+    destroy)
+        [ $# -ge 1 ] || usage
+        cmd_destroy "$1"
+        ;;
+    *)
+        usage
+        ;;
+esac
+
