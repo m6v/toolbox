@@ -5,6 +5,9 @@ After=network.target
 [Service]
 Type=simple
 
+# Нижний слой оверлея (по умолчанию используем корень хоста)
+Environment=LOWER_DIR=/
+
 # Размонтирование на случай старта после нештатной остановки юнита
 ExecStartPre=-/usr/bin/umount -R -l /var/lib/%i/merged
 # Очистка workdir на случай старта после нештатной остановки юнита
@@ -12,7 +15,7 @@ ExecStartPre=/usr/bin/rm -rf /var/lib/%i/work
 
 # Монтирование оверлея
 ExecStartPre=/usr/bin/mkdir -p /var/lib/%i/upper /var/lib/%i/work /var/lib/%i/merged
-ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=/,upperdir=/var/lib/%i/upper,workdir=/var/lib/%i/work /var/lib/%i/merged
+ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=${LOWER_DIR},upperdir=/var/lib/%i/upper,workdir=/var/lib/%i/work /var/lib/%i/merged
 
 # Запуск контейнера с ограничением ресурсов памяти и процессора
 ExecStart=/usr/bin/systemd-nspawn --register=yes -M %i -D /var/lib/%i/merged --property=MemoryMax=2G --property=CPUQuota=50% /bin/sleep infinity
