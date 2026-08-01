@@ -5,13 +5,15 @@ set -eu
 # Шаблон systemd-юнита
 SERVICE_TEMPLATE="nspawn@"
 
+STORAGE_ROOT=/var/lib/nspawn
+
 # Автоматический перезапуск от root через sudo, если запущен от обычного пользователя
 if [ "$(id -u)" -ne 0 ]; then
     exec sudo "$0" "$@"
 fi
 
 usage() {
-    cat <<EOF
+    cat << EOF
 Использование: nspawnctl <команда> [имя_контейнера]
 
 Команды:
@@ -21,7 +23,7 @@ usage() {
   restart <name>        Перезапустить контейнер
   execute <name> [cmd]  Выполнить в контейнере cmd (по умолчанию /bin/sh)
   show  <name>          Показать статус контейнера и юнита
-  destroy <name>        Уничтожить контейнер (удалить /var/lib/<name>)
+  destroy <name>        Уничтожить контейнер (удалить ${STORAGE_ROOT}/<name>)
 EOF
     exit 1
 }
@@ -112,7 +114,7 @@ destroy() {
         exit 1
     fi
 
-    container_dir="/var/lib/$name"
+    container_dir="${STORAGE_ROOT}/$name"
     echo "Контейнер '$name' не запущен. Проверка каталога $container_dir..."
 
     if [ -d "$container_dir" ]; then
