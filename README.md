@@ -1,5 +1,5 @@
-# scollection
-Collection of simple scripts
+# Toolbox
+Коллекция простых скриптов на разные случаи жизни
 
 ## nspawn@.service и nspawnctl
 Юнит и служба управления контейнерами systemd-nspawn.
