@@ -19,7 +19,7 @@ usage() {
   start <name>          Запустить контейнер
   stop  <name>          Остановить контейнер
   restart <name>        Перезапустить контейнер
-  execute <name> [cmd]  Выполнить в контейнере cmd (по умолчанию /bin/bash)
+  execute <name> [cmd]  Выполнить в контейнере cmd (по умолчанию /bin/sh)
   show  <name>          Показать статус контейнера и юнита
   destroy <name>        Уничтожить контейнер (удалить /var/lib/<name>)
 EOF
@@ -79,8 +79,9 @@ execute() {
         exit 1
     fi
 
-    # Если команда не передана, запускаем /bin/bash
-    if [ $# -eq 0 ]; then set -- /bin/bash; fi
+    # Если команда не передана, запускаем /bin/sh (параметр -l необязательный, но если указан,
+    # заставляет оболочку запуститься в режиме шелла входа (login shell) с настройкой окружения)
+    if [ $# -eq 0 ]; then set -- /bin/sh -l; fi
 
     exec nsenter --target "$pid" --mount --uts --ipc --net --pid -- \
         env -i \
