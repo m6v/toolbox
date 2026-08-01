@@ -8,10 +8,9 @@ _nspawnctl_completion() {
     # Список доступных команд
     local commands="list start stop restart execute show destroy"
 
-    # 1. Если предыдущее слово — команда, требующая имя контейнера
+    # Если предыдущее слово — команда, требующая имя контейнера, получение списка контейнеров nspawn через machinectl
     case "${prev}" in
         start|stop|restart|execute|show|destroy)
-            # Получаем список контейнеров nspawn через machinectl (только имена, убирая заголовок)
             local containers=$(machinectl list --all --no-legend | awk '{print $1}' | grep -v '^\.host$')
             
             COMPREPLY=( $(compgen -W "${containers}" -- "$cur") )
@@ -23,7 +22,7 @@ _nspawnctl_completion() {
             ;;
     esac
 
-    # 2. Если вводится самый первый аргумент — дополняем основную команду
+    # Если вводится самый первый аргумент — дополняем основную команду
     if [ $COMP_CWORD -eq 1 ]; then
         COMPREPLY=( $(compgen -W "${commands}" -- "$cur") )
         return 0

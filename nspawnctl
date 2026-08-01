@@ -29,7 +29,7 @@ EOF
 list() {
     machinectl list 2>/dev/null || echo " (нет запущенных)"
     echo ""
-    systemctl list-units "${SERVICE_TEMPLATE}*" --no-legend --all
+    systemctl list-units "${SERVICE_TEMPLATE}*" --no-legend --all --no-pager
 }
 
 start() {
