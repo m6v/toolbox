@@ -24,8 +24,10 @@ ExecStartPre=/bin/sh -c '[ -z "$(/usr/bin/ls -A ${STORAGE_ROOT}/%i/lower)" ] && 
 # Монтирование оверлея
 ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=${STORAGE_ROOT}/%i/lower,upperdir=${STORAGE_ROOT}/%i/upper,workdir=${STORAGE_ROOT}/%i/work ${STORAGE_ROOT}/%i/merged
 
-# Запуск контейнера с ограничением ресурсов памяти и процессора
-ExecStart=/usr/bin/systemd-nspawn --register=yes -M %i -D ${STORAGE_ROOT}/%i/merged --property=MemoryMax=2G --property=CPUQuota=50% /bin/sleep infinity
+# Запуск контейнера с ограничением ресурсов памяти и процессора без указания команды запуска
+# При этом systemd-nspawn пытается прочитать файл настроек /etc/systemd/nspawn/${container_name}.nspawn и найти команду в секции [Exec]
+# Если файла настроек или команды запуска в нем нет в контейнере запускается /bin/sh
+ExecStart=/usr/bin/systemd-nspawn --register=yes -M %i -D ${STORAGE_ROOT}/%i/merged --property=MemoryMax=2G --property=CPUQuota=50%
 
 # Считать код 1 успешным, т.к. /bin/sleep infinity при получении сигналов SIGTERM или SIGINT завершается кодом возврата 1
 SuccessExitStatus=1
