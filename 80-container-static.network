@@ -1,0 +1,15 @@
+# Copy to /etc/systemd/network/ and restart systemd-networkd
+
+[Match]
+Name=ve-*
+
+[Network]
+# IP хоста (шлюза) для всех контейнеров
+Address=192.168.100.1/24
+# Включение встроенного DHCP-сервера
+DHCPServer=yes
+
+[DHCPServer]
+# Определение пула динамических IP-адресов
+PoolOffset=100
+PoolSize=150
