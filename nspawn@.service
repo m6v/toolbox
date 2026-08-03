@@ -12,7 +12,8 @@ ExecStartPre=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/merged
 ExecStartPre=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/lower
 
 # Создание структуры каталогов оверлея
-ExecStartPre=/usr/bin/mkdir -p ${STORAGE_ROOT}/%i/lower ${STORAGE_ROOT}/%i/upper ${STORAGE_ROOT}/%i/work ${STORAGE_ROOT}/%i/merged
+# ExecStartPre=/usr/bin/mkdir -p ${STORAGE_ROOT}/%i/lower ${STORAGE_ROOT}/%i/upper ${STORAGE_ROOT}/%i/work ${STORAGE_ROOT}/%i/merged
+ExecStartPre=/usr/bin/mkdir -p ${STORAGE_ROOT}/%i/{lower,upper,work,merged}
 
 # Очистка рабочего каталога перед монтированием
 ExecStartPre=/usr/bin/find ${STORAGE_ROOT}/%i/work -mindepth 1 -delete

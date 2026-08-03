@@ -201,7 +201,7 @@ EOF
 ```
 wget https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/alpine-minirootfs-3.24.1-x86_64.tar.gz
 # Крайне важно использовать флаг --numeric-owner, чтобы сопоставление UID/GID пользователей внутри архива не нарушилось правами хоста
-tar -xzvf alpine-minrootfs-*.tar.gz -C $LOWERDIR --numeric-owner
+tar -xzvf alpine-minirootfs-*.tar.gz -C $LOWERDIR --numeric-owner
 ```
 
 2. Настройка DNS (обязательно для работы менеджера пакетов apk (Alpine Package Keeper))
