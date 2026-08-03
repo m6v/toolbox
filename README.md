@@ -206,7 +206,7 @@ tar -xzvf alpine-minirootfs-*.tar.gz -C $LOWERDIR --numeric-owner
 
 2. Настройка DNS (обязательно для работы менеджера пакетов apk (Alpine Package Keeper))
 ```
-cp /etc/resolv.conf $LOWERDIR/etc/resolv.conf
+cp -n /etc/resolv.conf $LOWERDIR/etc/resolv.conf
 ```
 
 3. Обновление индексов репозиториев
@@ -214,17 +214,20 @@ cp /etc/resolv.conf $LOWERDIR/etc/resolv.conf
 apk update
 ```
 
-4. Настройка сетнвого адптера (при изолированном пространстве сети)
+4. Настройка сетевого адптера (при изолированном пространстве сети)
 ```
 cat << EOF > $LOWERDIR/etc/network/interfaces
 auto lo
 iface lo inet loopback
 
 auto host0
-iface host0 inet static
-    address 10.0.0.50
-    netmask 255.255.255.0
-    gateway 10.0.0.1
+iface host0 inet dhcp
+
+# Статический IP-адрес
+# iface host0 inet static
+#     address 192.168.100.2
+#     netmask 255.255.255.0
+#     gateway 192.168.100.1
 EOF
 ```
 
