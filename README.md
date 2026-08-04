@@ -5,131 +5,82 @@
 
 Контейнер использует оверлей, создаваемый в каталоге `/var/lib/nspawn/<container_name>`. В качестве нижнего слоя используется подкаталог `/var/lib/nspawn/<container_name>/lower`. Если при запуске контейнера каталог нижнего слоя отсутствует или пустой в него автоматически монтируется корень файловой системы хоста.
 
-Запуск контейнера в юните выполняется без указания команды, запускаемой как pid=1. В этом случае systemd-nspawn ищет команду запуска в файле /etc/systemd/nspawn/${container_name}.nspawn. Если файла нет или в секции [Exec] не задан параметр Parameters="имя_команды", в контейнере запускается /bin/sh.
+При старте контейнера в качестве команды, запускаемой как pid=1, указывается /entrypoint.sh, которая выполняет начальные настройки (в простейшем случае поднятие сетевого интерфейса) и запускает бесконечное ожидание `sleep infinity` которое становится pid=1.
 
-По умолчанию контейнер запускается с общей сетью хоста. Для изоляции использовать .nspawn файл настроек, например
-```
-[Network]
-Bridge=virbr0
-Port=tcp:8080:80
-[Exec]
-Boot=no
-Parameters=/bin/sh -c "ip link set host0 up && ip addr add 10.10.0.50/24 dev host0 && ip route add default via 10.10.0.1 && exec /bin/sleep infinity"
-```
->Проброс портов работает только, если в качестве менеджера сети используется systemd-networkd. Иначе параметр Port просто передается демону systemd-machined на хосте, который без systemd-networkd его игнорирует. В этом случае проброс портов нужно организовывать вручную с помощью iptables или nftables.
+### Режим сети "виртуальный Ethernet" (--network-veth)
 
-Можно запустить systemd-networkd так, чтобы он управлял только интерфейсами контейнеров (ve-* и vb-*) и игнорировал основную физическую сеть.
+Используется режим сети "виртуальный Ethernet" (--network-veth), в котором создается изолированное сетевое пространство имен, а между хостом и контейнером прокладывается пара виртуальных интерфейсов. Внутри контейнера интерфейс всегда называется host0, а на хосте имя интерфейса формируется динамически по шаблону ve-<имя_контейнера> (например, ve-debian). В связке с systemd-networkd обеспечивается работа встроенногой DHCP, маршрутизация и проброс портов. Чтобы systemd-networkd управлял только интерфейсами контейнеров и игнорировал основную физическую сеть указывается соответствующий шаблон (ve-*). Имя интерфейса можно задать вручную с помощью параметра --network-veth-extra=myif:host0 (в данном примере на хосте создастся интерфейс с фиксированным именем myif)
+
 ```
-cat << EOF > /etc/systemd/network/80-container-nat.network
+cat << EOF > /etc/systemd/network/80-nspawn-container.network
 [Match]
-# Перехватываем только виртуальные интерфейсы nspawn
-Name=ve-* vb-*
+Name=ve-*
 
 [Network]
-# Включаем встроенный NAT
-IPMasquerade=yes
-Address=10.10.0.1/24
+# IP хоста (шлюза) для всех контейнеров
+Address=192.168.100.1/24
+# Включение встроенного DHCP-сервера
+DHCPServer=yes
+
+[DHCPServer]
+# Определение пула динамических IP-адресов
+PoolOffset=100
+PoolSize=150
 EOF
 systemctl enable --now systemd-networkd
 ```
-> Служба networking не пострадает, так как systemd-networkd теперь работает исключительно с адаптерами ve-* и vb-*.
-Вместо виртуального моста предпочтительнее использовать встроенную связку VirtualEthernet=yes и systemd-networkd:
-1. Меньше сущностей и конфигураций: Сетевой мост Linux (bridge) — это виртуальный коммутатор, который нужно отдельно создавать, администрировать и контролировать на хосте (через networking или libvirt). При переходе на чистый VirtualEthernet этот промежуточный слой полностью исчезает.
-2. Встроенный DHCP и маршрутизация: Демон systemd-networkd при перехвате интерфейсов ve-* умеет автоматически поднимать встроенный изолированный DHCP-сервер индивидуально для каждого контейнера. Вам больше не нужно следить за диапазоном IP-адресов в virbr0, чтобы случайно не выдать одинаковые адреса разным машинам.
-3. Нативный механизм проброса портов в systemd-nspawn исторически проектировался и тестировался в первую очередь для схемы VirtualEthernet=yes. При такой топологии systemd-networkd гарантированно и без ошибок создаёт точечные правила NAT в ядре. В конфигурациях со сторонними мостами автоматика иногда может давать сбои из-за конфликтов зон видимости файрвола.
-Если критически важно, чтобы контейнер находился в одном широковещательном (L2) домене с другими  виртуальными машинами (например, из KVM/Libvirt), или если контейнеры должны общаться между собой напрямую без маршрутизации — тогда мост virbr0 необходим.
 
-NB! Автоматический проброс портов в итоге так и не заработал! Якобы из-за того, что в контейнере нет полноценной системы инициализации, хотя флаг --notify-ready=no в запуск контейнера добавлен.
+### Режим сети "виртуальный мост" (--network-bridge)
+В режиме "виртуальный мост" все контейнеры, подключенные к одному мосту, находятся в одном виртуальном «коммутаторе» и могут общаться друг с другом напрямую по своим IP-адресам без ограничений. Проброс портов наружу продолжит работать, хост будет принимать трафик из внешней сети и перенаправлять его в контейнеры, даже если они объединены мостом.
 
-### Скрипт настройки проброса портов при запуске контейнера (поднятии нового интерфейса на хосте)
->Не тестировался!
-
+1 Создайте мост, который будет существовать только внутри хоста (без привязки к физической карте), так вы изолируете контейнеры, но сохраните им доступ в сеть через хост
 ```
-cat << EOF > /etc/network/if-up.d/nspawn-nat
-#!/bin/sh
+cat << EOF > /etc/systemd/network/20-mybridge.netdev
+[NetDev]
+Name=br0
+Kind=bridge
+EOF
+```
+2 Создайте файл конфигурации для этого моста
+```
+cat << EOF > /etc/systemd/network/21-mybridge.network
+[Match]
+Name=br0
 
-case "$IFACE" in
-    vb-*)
-        # Получаем красивое альтернативное имя интерфейса (например, vb-alpine-container)
-        ALT_NAME=$(ip link show dev "$IFACE" | grep -oP 'altname \K\S+')
-        
-        # Если altname не нашли, пробуем работать с базовым именем интерфейса
-        [ -n "$ALT_NAME" ] || ALT_NAME="$IFACE"
+[Network]
+# IP хоста (шлюза) теперь назначен самому мосту
+Address=192.168.100.1/24
+# Включаем DHCP-сервер на мосту
+DHCPServer=yes
+# Включаем NAT, чтобы у контейнеров был интернет через хост
+IPMasquerade=ipv4
+IPv4Forwarding=yes
 
-        # Извлекаем чистое имя контейнера: убираем "vb-" спереди и "-container" сзади
-        CNAME="${ALT_NAME#vb-}"
-        CNAME="${CNAME%-container}"
-        
-        # Удаляем случайные суффиксы юнитов, если они остались (все после последнего дефиса)
-        CNAME=$(echo "$CNAME" | sed 's/-[^-]*$//')
-
-        NSPAWN_FILE="/etc/systemd/nspawn/${CNAME}.nspawn"
-        [ -f "$NSPAWN_FILE" ] || exit 0
-
-        # Получаем IP-адрес интерфейса host0 внутри пространства имен контейнера
-        # Так как реальное имя интерфейса хоста $IFACE (vb-alpine-c_scH), namespace называется mnt-$IFACE
-        CONTAINER_IP=$(ip netns exec "mnt-${IFACE}" ip -4 addr show host0 2>/dev/null | grep -oP 'inet \K[\d.]+')
-        
-        if [ -z "$CONTAINER_IP" ]; then
-            sleep 3
-            CONTAINER_IP=$(ip netns exec "mnt-${IFACE}" ip -4 addr show host0 2>/dev/null | grep -oP 'inet \K[\d.]+')
-        fi
-
-        [ -n "$CONTAINER_IP" ] || exit 0
-
-        # Парсим порты и добавляем правила
-        grep -E '^Port=' "$NSPAWN_FILE" | while read -r line; do
-            PORT_DATA="${line#Port=}"
-            PROTO=$(echo "$PORT_DATA" | cut -d: -f1)
-            HOST_PORT=$(echo "$PORT_DATA" | cut -d: -f2)
-            CONTAINER_PORT=$(echo "$PORT_DATA" | cut -d: -f3)
-
-            if [ -n "$PROTO" ] && [ -n "$HOST_PORT" ] && [ -n "$CONTAINER_PORT" ]; then
-                # Метка создается по постоянному имени контейнера CNAME
-                nft add rule ip nspawn_nat prerouting "$PROTO" dport "$HOST_PORT" dnat to "$CONTAINER_IP":"$CONTAINER_PORT" comment "nspawn-${CNAME}-${PROTO}-${HOST_PORT}"
-            fi
-        done
-        ;;
-esac
+[DHCPServer]
+# Настройки пула адресов
+PoolOffset=100
+PoolSize=150
 EOF
 ```
 
-### Скрипт удаления настроек проброса портов при отсанове контейнера (опускания интерфейса на хосте)
->Не тестировался!
+3 Настройте правила для интерфейсов контейнеров
+При использовании моста systemd-nspawn создает на хосте интерфейсы с префиксом vb-*, поэтому в настройки добавляем соответствующий шаблон
 ```
-cat << EOF > /etc/network/if-down.d/nspawn-nat
-#!/bin/sh
+cat << EOF > /etc/systemd/network/25-containers.network
+[Match]
+Name=ve-* vb-*
 
-case "$IFACE" in
-    vb-*)
-        ALT_NAME=$(ip link show dev "$IFACE" | grep -oP 'altname \K\S+')
-        [ -n "$ALT_NAME" ] || ALT_NAME="$IFACE"
-
-        CNAME="${ALT_NAME#vb-}"
-        CNAME="${CNAME%-container}"
-        CNAME=$(echo "$CNAME" | sed 's/-[^-]*$//')
-
-        NSPAWN_FILE="/etc/systemd/nspawn/${CNAME}.nspawn"
-        [ -f "$NSPAWN_FILE" ] || exit 0
-
-        grep -E '^Port=' "$NSPAWN_FILE" | while read -r line; do
-            PORT_DATA="${line#Port=}"
-            PROTO=$(echo "$PORT_DATA" | cut -d: -f1)
-            HOST_PORT=$(echo "$PORT_DATA" | cut -d: -f2)
-
-            if [ -n "$PROTO" ] && [ -n "$HOST_PORT" ]; then
-                COMMENT_TAG="nspawn-${CNAME}-${PROTO}-${HOST_PORT}"
-                HANDLE=$(nft -a list chain ip nspawn_nat prerouting | grep -F "comment \"$COMMENT_TAG\"" | grep -oP 'handle \K\d+')
-
-                if [ -n "$HANDLE" ]; then
-                    nft delete rule ip nspawn_nat prerouting handle "$HANDLE"
-                fi
-            fi
-        done
-        ;;
-esac
+[Network]
+Bridge=br0
 EOF
 ```
+systemctl restart systemd-networkd
+
+4 Запускайте ваши контейнеры, указывая созданный мост br0 и нужные порты
+```
+systemd-nspawn -b -D /var/lib/machines/web1 --network-bridge=br0 -p tcp:80:80
+```
+
 
 ### Окружение busybox
 Для создания собственного минималистичного окружения с busybox выполнить следующие действия:
