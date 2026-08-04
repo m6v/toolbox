@@ -12,7 +12,7 @@
 Используется режим сети "виртуальный Ethernet" (--network-veth), в котором создается изолированное сетевое пространство имен, а между хостом и контейнером прокладывается пара виртуальных интерфейсов. Внутри контейнера интерфейс всегда называется host0, а на хосте имя интерфейса формируется динамически по шаблону ve-<имя_контейнера> (например, ve-debian). В связке с systemd-networkd обеспечивается работа встроенногой DHCP, маршрутизация и проброс портов. Чтобы systemd-networkd управлял только интерфейсами контейнеров и игнорировал основную физическую сеть указывается соответствующий шаблон (ve-*). Имя интерфейса можно задать вручную с помощью параметра --network-veth-extra=myif:host0 (в данном примере на хосте создастся интерфейс с фиксированным именем myif)
 
 ```
-cat << EOF > /etc/systemd/network/80-nspawn-container.network
+cat << EOF > /etc/systemd/network/10-nspawn-container.network
 [Match]
 Name=ve-*
 
@@ -80,6 +80,24 @@ systemctl restart systemd-networkd
 ```
 systemd-nspawn -b -D /var/lib/machines/web1 --network-bridge=br0 -p tcp:80:80
 ```
+
+
+##  Включение NAT (маскарадинга) в nftables на хосте
+```
+# Создание таблицы и цепочку NAT
+sudo nft add table ip nat
+sudo nft add chain ip nat postrouting { type nat hook postrouting priority 100 \; }
+
+# Нахождение адаптера и добавление правила маскарадинга
+sudo nft add rule ip nat postrouting oifname "$(ip route get 1.1.1.1 | awk '{print $5}')" masquerade
+
+# Сохранение результата в постоянную конфигурацию
+sudo nft list ruleset | sudo tee /etc/nftables.conf
+
+# Активация службы nftables, чтобы при загрузке хоста ядро поднимало NAT для контейнеров
+systemctl enable nftables.service
+```
+
 
 
 ### Окружение busybox

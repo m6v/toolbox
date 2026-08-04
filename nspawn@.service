@@ -27,10 +27,11 @@ ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=${STORAGE_ROOT}/%i/lo
 # Копирование resolv.conf, если не существует в контейнере
 ExecStartPre=/usr/bin/cp -n /etc/resolv.conf ${STORAGE_ROOT}/%i/merged/etc
 
-# Запуск контейнера с ограничением ресурсов памяти и процессора без указания команды запуска
-# При этом systemd-nspawn пытается прочитать файл настроек /etc/systemd/nspawn/${container_name}.nspawn и найти команду в секции [Exec]
-# Если файла настроек или команды запуска в нем нет в контейнере запускается /bin/sh
-# ExecStart=/usr/bin/systemd-nspawn --register=yes -M %i -D ${STORAGE_ROOT}/%i/merged --property=MemoryMax=2G --property=CPUQuota=50%
+# Фиксирование лимитов на уровне службы хоста
+MemoryMax=2G
+CPUQuota=50%
+
+# Запуск контейнера без регистрации, чтобы корректно работал проброс портов
 ExecStart=/usr/bin/systemd-nspawn --quiet --keep-unit --network-veth --port=tcp:8080:80 --machine=%i -D ${STORAGE_ROOT}/%i/merged /entrypoint.sh
 
 # Считать код 1 успешным, т.к. /bin/sleep infinity при получении сигналов SIGTERM или SIGINT завершается кодом возврата 1
