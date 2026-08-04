@@ -7,6 +7,10 @@ Type=simple
 
 Environment="STORAGE_ROOT=/var/lib/nspawn"
 
+# Навешиваем динамические лимиты из переменных окружения
+MemoryMax=2G
+CPUQuota=50%
+
 # Размонтирование и очистка на случай старта после нештатной остановки
 ExecStartPre=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/merged
 ExecStartPre=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/lower
@@ -17,34 +21,25 @@ ExecStartPre=/usr/bin/mkdir -p ${STORAGE_ROOT}/%i/lower ${STORAGE_ROOT}/%i/upper
 # Очистка рабочего каталога перед монтированием
 ExecStartPre=/usr/bin/find ${STORAGE_ROOT}/%i/work -mindepth 1 -delete
 
-# Если каталог нижнего слоя оверлея пустой, монтируем туда корень хоста
-# ExecStartPre=/usr/bin/mount --bind / ${STORAGE_ROOT}/%i/lower
-ExecStartPre=/bin/sh -c '[ -z "$(/usr/bin/ls -A ${STORAGE_ROOT}/%i/lower)" ] && /usr/bin/mount --bind / ${STORAGE_ROOT}/%i/lower'
+# Монтирование корня хоста в режиме read-only (ro), если lower пустой
+ExecStartPre=/bin/sh -c '[ -z "$(/usr/bin/ls -A ${STORAGE_ROOT}/%i/lower)" ] && /usr/bin/mount --bind -o ro / ${STORAGE_ROOT}/%i/lower'
 
 # Монтирование оверлея
 ExecStartPre=/usr/bin/mount -t overlay overlay -o lowerdir=${STORAGE_ROOT}/%i/lower,upperdir=${STORAGE_ROOT}/%i/upper,workdir=${STORAGE_ROOT}/%i/work ${STORAGE_ROOT}/%i/merged
 
-# Копирование resolv.conf, если не существует в контейнере
-ExecStartPre=/usr/bin/cp -n /etc/resolv.conf ${STORAGE_ROOT}/%i/merged/etc
+# Запуск контейнера с параметрами, указанными в опциональном файле /etc/systemd/nspawn/%i.nspawn
+ExecStart=/usr/bin/systemd-nspawn --quiet --keep-unit --machine=%i -D ${STORAGE_ROOT}/%i/merged /entrypoint.sh
 
-# Фиксирование лимитов на уровне службы хоста
-MemoryMax=2G
-CPUQuota=50%
-
-# Запуск контейнера без регистрации, чтобы корректно работал проброс портов
-ExecStart=/usr/bin/systemd-nspawn --quiet --keep-unit --network-veth --port=tcp:8080:80 --machine=%i -D ${STORAGE_ROOT}/%i/merged /entrypoint.sh
-
-# Считать код 1 успешным, т.к. /bin/sleep infinity при получении сигналов SIGTERM или SIGINT завершается кодом возврата 1
+# Считать код 1 успешным (специфика завершения sleep infinity при SIGTERM)
 SuccessExitStatus=1
 
-# Размонтирование оверлея при штатной и нештатной остановке
+# Размонтирование оверлея при остановке
 ExecStopPost=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/merged
 ExecStopPost=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/lower
 ExecStopPost=-/usr/bin/find ${STORAGE_ROOT}/%i/work -mindepth 1 -delete
 
 # Мягкая остановка через главный процесс, принудительная — для всех
 KillMode=mixed
-# Установка таймаута мягкого завершения перед SIGKILL
 TimeoutStopSec=2s
 
 # Перезапуск при авариях
