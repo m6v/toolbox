@@ -9,7 +9,9 @@
 
 При запуске службы nspawn@alpine-container.service, бинарник systemd-nspawn проверяет, есть ли на хосте файл конфигурации, чье имя совпадает с флагом --machine=alpine-container. В данном случае это файл /etc/systemd/nspawn/alpine-container.nspawn.
 В него можно записать,например, настройки проброса портов
-```
+```bash
+mkdir -p /etc/systemd/nspawn
+cat << EOF > /etc/systemd/nspawn/alpine-container.nspawn
 [Network]
 VirtualEthernet=yes
 ResolvConf=copy-host
@@ -17,6 +19,7 @@ ResolvConf=copy-host
 Port=tcp:8080:80
 Port=tcp:4443:443
 Port=udp:5000:5000
+EOF
 ```
 
 >Проверить, есть ощущение, что без файла контейнер перестал запускаться! Как только файл создается контейнер запускается
@@ -25,8 +28,8 @@ Port=udp:5000:5000
 
 Используется режим сети "виртуальный Ethernet" (--network-veth), в котором создается изолированное сетевое пространство имен, а между хостом и контейнером прокладывается пара виртуальных интерфейсов. Внутри контейнера интерфейс всегда называется host0, а на хосте имя интерфейса формируется динамически по шаблону ve-<имя_контейнера> (например, ve-debian). В связке с systemd-networkd обеспечивается работа встроенногой DHCP, маршрутизация и проброс портов. Чтобы systemd-networkd управлял только интерфейсами контейнеров и игнорировал основную физическую сеть указывается соответствующий шаблон (ve-*). Имя интерфейса можно задать вручную с помощью параметра --network-veth-extra=myif:host0 (в данном примере на хосте создастся интерфейс с фиксированным именем myif)
 
-```
-cat << EOF > /etc/systemd/network/10-nspawn-container.network
+```bash
+cat << EOF > /etc/systemd/network/10-nspawn-veth.network
 [Match]
 Name=ve-*
 
@@ -47,17 +50,19 @@ systemctl enable --now systemd-networkd
 ### Режим сети "виртуальный мост" (--network-bridge)
 В режиме "виртуальный мост" все контейнеры, подключенные к одному мосту, находятся в одном виртуальном «коммутаторе» и могут общаться друг с другом напрямую по своим IP-адресам без ограничений. Проброс портов наружу продолжит работать, хост будет принимать трафик из внешней сети и перенаправлять его в контейнеры, даже если они объединены мостом.
 
+>Дальнейшие действия не проверялись!
+
 1 Создайте мост, который будет существовать только внутри хоста (без привязки к физической карте), так вы изолируете контейнеры, но сохраните им доступ в сеть через хост
-```
-cat << EOF > /etc/systemd/network/20-mybridge.netdev
+```bash
+cat << EOF > /etc/systemd/network/20-nspawn-vbridge.netdev
 [NetDev]
 Name=br0
 Kind=bridge
 EOF
 ```
 2 Создайте файл конфигурации для этого моста
-```
-cat << EOF > /etc/systemd/network/21-mybridge.network
+```bash
+cat << EOF > /etc/systemd/network/21-nspawn-vbridge.network
 [Match]
 Name=br0
 
@@ -79,7 +84,7 @@ EOF
 
 3 Настройте правила для интерфейсов контейнеров
 При использовании моста systemd-nspawn создает на хосте интерфейсы с префиксом vb-*, поэтому в настройки добавляем соответствующий шаблон
-```
+```bash
 cat << EOF > /etc/systemd/network/25-containers.network
 [Match]
 Name=ve-* vb-*
@@ -91,34 +96,31 @@ EOF
 systemctl restart systemd-networkd
 
 4 Запускайте ваши контейнеры, указывая созданный мост br0 и нужные порты
-```
+```bash
 systemd-nspawn -b -D /var/lib/machines/web1 --network-bridge=br0 -p tcp:80:80
 ```
 
-
 ##  Включение NAT (маскарадинга) в nftables на хосте
-```
+```bash
 # Создание таблицы и цепочку NAT
-sudo nft add table ip nat
-sudo nft add chain ip nat postrouting { type nat hook postrouting priority 100 \; }
+nft add table ip nat
+nft add chain ip nat postrouting { type nat hook postrouting priority 100 \; }
 
 # Нахождение адаптера и добавление правила маскарадинга
-sudo nft add rule ip nat postrouting oifname "$(ip route get 1.1.1.1 | awk '{print $5}')" masquerade
+nft add rule ip nat postrouting oifname "$(ip route get 1.1.1.1 | awk '{print $5}')" masquerade
 
 # Сохранение результата в постоянную конфигурацию
-sudo nft list ruleset | sudo tee /etc/nftables.conf
+nft list ruleset | sudo tee /etc/nftables.conf
 
 # Активация службы nftables, чтобы при загрузке хоста ядро поднимало NAT для контейнеров
 systemctl enable nftables.service
 ```
 
-
-
 ### Окружение busybox
 Для создания собственного минималистичного окружения с busybox выполнить следующие действия:
 
 1. Создание корневой директории контейнера
-```
+```bash
 LOWERDIR="/var/lib/<container_name>/lower"
 mkdir -p $LOWERDIR
 cd $LOWERDIR
@@ -126,7 +128,7 @@ mkdir -p bin sbin usr/bin usr/sbin proc sys dev etc etc/init.d
 ```
 
 2. Копирование статической сборки busybox и создание симлинков команд
-```
+```bash
 apt install busybox-static
 cp /bin/busybox $LOWERDIR/bin/
 cd $LOWERDIR/bin/
@@ -136,7 +138,7 @@ cd ..
 
 3. Создание минимального скрипта инициализации
 systemd-nspawn при старте по умолчанию ищет исполняемый файл /sbin/init или /bin/sh.
-```
+```bash
 cat << EOF > $LOWERDIR/sbin/init
 #!/bin/sh
 
@@ -152,13 +154,13 @@ chmod +x $LOWERDIR/sbin/init
 ```
 
 4. Создание минимального etc/passwd и каталога root (опционально)
-```
+```bash
 echo "root:x:0:0:root:/root:/bin/sh" > $LOWERDIR/etc/passwd
 mkdir -p $LOWERDIR/root
 ```
 
 5. Настройка промпта командной строки (опционально)
-```
+```bash
 cat << 'EOF' > $LOWERDIR/etc/profile
 PS1='$(whoami)@$(hostname):$(pwd)\$ '
 EOF
@@ -166,7 +168,7 @@ EOF
 
 6. Копирование musl-bash (опционально)
 > Оболочка ash (Almquist shell), используемая в busybox работает в «слепом» 8-битном режиме — она не анализирует символы, а просто пропускает сквозь себя сырые UTF-8 байты кириллицы (из-за чего ломается управление курсором и Backspace). Как только принудительно выставляется LANG=C.UTF-8, ash пытается валидировать ввод, признает кириллицу недопустимой и заменяет каждую русскую букву на знак вопроса. Самое простое решение это использование musl-bash в которой поддержка UTF-8 зашита по умолчанию на уровне исходного кода.
-```
+```bash
 wget https://github.com/robxu9/bash-static/releases/latest/download/bash-linux-x86_64
 cp bash-linux-x86_64 $LOWERDIR/bin/bash
 chmod +x $LOWERDIR/bin/bash
@@ -180,25 +182,21 @@ EOF
 ### Окружение alpine-minirootfs
 
 1. Распаковка архива в каталог нижнего слоя
-На сайте dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/ найти самый свежий файл alpine-minirootfs-x.xx.x-x86_64.tar.gz
-```
+На сайте [dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/] найти самый свежий файл `alpine-minirootfs-x.xx.x-x86_64.tar.gz`
+```bash
 wget https://dl-cdn.alpinelinux.org/alpine/latest-stable/releases/x86_64/alpine-minirootfs-3.24.1-x86_64.tar.gz
-# Крайне важно использовать флаг --numeric-owner, чтобы сопоставление UID/GID пользователей внутри архива не нарушилось правами хоста
+# Важно использовать флаг --numeric-owner, чтобы сопоставление UID/GID пользователей внутри архива не нарушилось правами хоста
 tar -xzvf alpine-minirootfs-*.tar.gz -C $LOWERDIR --numeric-owner
 ```
 
-2. Настройка DNS (обязательно для работы менеджера пакетов apk (Alpine Package Keeper))
-```
-cp -n /etc/resolv.conf $LOWERDIR/etc/resolv.conf
-```
-
-3. Обновление индексов репозиториев
-```
+3. Обновление индексов репозиториев и установка пакетов
+```bash
 apk update
+apk add mc nano htop
 ```
 
 4. Настройка сетевого адптера (при изолированном пространстве сети)
-```
+```bash
 cat << EOF > $LOWERDIR/etc/network/interfaces
 auto lo
 iface lo inet loopback
@@ -213,6 +211,14 @@ iface host0 inet dhcp
 #     gateway 192.168.100.1
 EOF
 ```
+5. Поднятие простейшего веб-сервиса для проверки проброса портов
+```bash
+apk add busybox-extras
+mkdir -p /var/www/localhost/htdocs
+echo "<h1>Hello world!</h1>" > /var/www/localhost/htdocs/index.html
+httpd -h /var/www/localhost/htdocs -p 80
+```
+
 
 ### Окружение debootstrap
 >TODO Добавить сюда краткое описание
