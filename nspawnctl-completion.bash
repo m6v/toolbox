@@ -10,7 +10,7 @@ _nspawnctl_completion() {
 
     # Если предыдущее слово — команда, требующая имя контейнера, получение списка контейнеров nspawn через machinectl
     case "${prev}" in
-        start|stop|restart|execute|show|destroy)
+        start|stop|restart|exec|execute|show|destroy|ps)
             local containers=$(machinectl list --all --no-legend | awk '{print $1}' | grep -v '^\.host$')
             
             COMPREPLY=( $(compgen -W "${containers}" -- "$cur") )

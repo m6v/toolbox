@@ -14,16 +14,20 @@ fi
 
 usage() {
     cat << EOF
-Использование: nspawnctl <команда> [имя_контейнера]
+Использование: $(basename "$0") <команда> [АРГУМЕНТЫ...]
+
+$(basename "$0") — это легковесный инструмент для управления контейнерами systemd-nspawn 
 
 Команды:
-  list                  Вывести список запущенных контейнеров и юнитов
-  start <name>          Запустить контейнер
-  stop  <name>          Остановить контейнер
-  restart <name>        Перезапустить контейнер
-  execute <name> [cmd]  Выполнить в контейнере cmd (по умолчанию /bin/sh)
-  show  <name>          Показать статус контейнера и юнита
-  destroy <name>        Уничтожить контейнер (удалить ${STORAGE_ROOT}/<name>)
+  list                   Вывести список запущенных контейнеров и юнитов
+  start <container>      Запустить контейнер
+  stop  <container>      Остановить контейнер
+  restart <container>    Перезапустить контейнер
+  exec <container> [cmd] Выполнить cmd в контейнере (по умолчанию /bin/sh)
+  show <container>       Показать статус контейнера и юнита
+  log <container>        Вывести логи службы контейнера
+  destroy <container>    Уничтожить контейнер (удалить ${STORAGE_ROOT}/<container>)
+  help                   Показать эту справку и выйти
 EOF
     exit 1
 }
@@ -126,6 +130,11 @@ destroy() {
     fi
 }
 
+log() {
+    name="${1:-*}"
+    journalctl -u systemd-nspawn@"$name" --no-pager
+}
+
 # Проверка минимального количества аргументов
 if [ $# -lt 1 ]; then
     usage
@@ -133,10 +142,15 @@ fi
 
 ACTION="$1"
 shift
+# Синонимы команд
+[ "$ACTION" = "exec" ] && ACTION="execute"
+[ "$ACTION" = "help" ] && ACTION="usage"
 
 case "$ACTION" in
-    list|start|stop|restart|execute|show|destroy) ;;
-    *) usage ;;
+    list|start|stop|restart|execute|show|destroy|log|usage) ;;
+    *)
+        echo "Ошибка: неизвестная команда '$ACTION'" >&2
+        usage ;;
 esac
 
 # Проверка наличия имени контейнера для всех команд, кроме list
