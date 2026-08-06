@@ -1,7 +1,0 @@
-[Network]
-VirtualEthernet=yes
-ResolvConf=copy-host
-
-Port=tcp:8080:80
-Port=tcp:4443:443
-Port=udp:5000:5000

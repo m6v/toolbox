@@ -45,6 +45,10 @@ Name=ve-*
 [Network]
 # IP хоста (шлюза) для всех контейнеров
 Address=192.168.100.1/24
+# Настройка маскарадинга и форвардинга пакетов
+IPMasquerade=ipv4
+IPv4Forwarding=yes
+
 # Включение встроенного DHCP-сервера
 DHCPServer=yes
 
@@ -52,10 +56,10 @@ DHCPServer=yes
 # Определение пула динамических IP-адресов
 PoolOffset=100
 PoolSize=150
-EOF
+
 systemctl enable --now systemd-networkd
 ```
-> В Astra Linux 1.7.6.15 динамическое выделение адресов не заработало. Gemini уверяет, то проблема в systemd v.241, в которой якобы dhcp на работает в режиме veth. Но это требует проверки!
+> В systemd v.241 (Astra Linux SE 1.7.6.15) из-за бага dhcp в режиме veth не работает, после многих попыток способа победить не нашлось! В debian 13.5 все работает!
 
 ### Режим сети "виртуальный мост" (--network-bridge)
 В режиме "виртуальный мост" все контейнеры, подключенные к одному мосту, находятся в одном виртуальном «коммутаторе» и могут общаться друг с другом напрямую по своим IP-адресам без ограничений. Проброс портов наружу продолжит работать, хост будет принимать трафик из внешней сети и перенаправлять его в контейнеры, даже если они объединены мостом.
@@ -103,16 +107,20 @@ Name=ve-* vb-*
 Bridge=br0
 EOF
 ```
+
+4 Применение настроек
+```
 systemctl restart systemd-networkd
+```
 
 ##  Включение NAT (маскарадинга) в nftables на хосте
 ```bash
-# Создание таблицы и цепочку NAT
-nft add table ip nat
-nft add chain ip nat postrouting { type nat hook postrouting priority 100 \; }
+# Маскарадинг (NAT)
+sudo nft add rule ip nat postrouting ip saddr 192.168.100.0/24 masquerade
 
-# Нахождение адаптера и добавление правила маскарадинга
-nft add rule ip nat postrouting oifname "$(ip route get 1.1.1.1 | awk '{print $5}')" masquerade
+# Защита от блокировок Docker / Libvirt (фильтрация)
+sudo nft insert rule ip filter FORWARD iifname "ve-*" accept
+sudo nft insert rule ip filter FORWARD oifname "ve-*" ct state established,related accept
 
 # Сохранение результата в постоянную конфигурацию
 nft list ruleset | sudo tee /etc/nftables.conf

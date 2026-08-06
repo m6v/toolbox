@@ -38,9 +38,8 @@ ExecStopPost=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/merged
 ExecStopPost=-/usr/bin/umount -l ${STORAGE_ROOT}/%i/lower
 ExecStopPost=-/usr/bin/find ${STORAGE_ROOT}/%i/work -mindepth 1 -delete
 
-# Мягкая остановка через главный процесс, принудительная — для всех
-KillMode=mixed
-TimeoutStopSec=2s
+# Таймаут для завершения процессов в контейнере после отправки SIGTERM
+TimeoutStopSec=10s
 
 # Перезапуск при авариях
 Restart=on-failure
