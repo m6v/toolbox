@@ -1,0 +1,8 @@
+Package:  toolbox
+Version: 0.1
+Section: misc
+Priority: optional
+Architecture: all
+Depends:
+Maintainer: Package Maintainer <maintainer@example.com>
+Description: Short description

@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    install|upgrade)
+        :
+        ;;
+    abort-upgrade)
+        :
+        ;;
+    *)
+        :
+        ;;
+esac
+
+exit 0
